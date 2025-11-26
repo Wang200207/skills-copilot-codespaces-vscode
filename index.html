@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>打砖块游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Arial', sans-serif;
+        }
+
+        .game-container {
+            text-align: center;
+        }
+
+        h1 {
+            color: #00d4ff;
+            margin-bottom: 20px;
+            text-shadow: 0 0 10px #00d4ff;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 480px;
+            margin: 0 auto 10px;
+            padding: 10px 20px;
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 10px;
+        }
+
+        .game-info span {
+            color: #fff;
+            font-size: 18px;
+        }
+
+        .game-info .value {
+            color: #00d4ff;
+            font-weight: bold;
+        }
+
+        canvas {
+            background: linear-gradient(180deg, #0f0f23 0%, #1a1a3e 100%);
+            border: 3px solid #00d4ff;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.3);
+        }
+
+        .controls {
+            margin-top: 20px;
+            color: #aaa;
+            font-size: 14px;
+        }
+
+        .controls kbd {
+            background: #333;
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #555;
+        }
+
+        #startBtn {
+            margin-top: 15px;
+            padding: 12px 30px;
+            font-size: 18px;
+            background: linear-gradient(135deg, #00d4ff 0%, #0099cc 100%);
+            color: #fff;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #startBtn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+        }
+
+        .game-over-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .game-over-content {
+            text-align: center;
+            color: #fff;
+        }
+
+        .game-over-content h2 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff4444;
+            text-shadow: 0 0 10px #ff4444;
+        }
+
+        .game-over-content.win h2 {
+            color: #00ff00;
+            text-shadow: 0 0 10px #00ff00;
+        }
+
+        .game-over-content p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>🎮 打砖块游戏</h1>
+        <div class="game-info">
+            <span>分数: <span class="value" id="score">0</span></span>
+            <span>生命: <span class="value" id="lives">3</span></span>
+            <span>关卡: <span class="value" id="level">1</span></span>
+        </div>
+        <canvas id="gameCanvas" width="480" height="400"></canvas>
+        <div class="controls">
+            <p>使用 <kbd>←</kbd> <kbd>→</kbd> 或 <kbd>A</kbd> <kbd>D</kbd> 键控制挡板</p>
+            <p>按 <kbd>空格</kbd> 键发射球</p>
+        </div>
+        <button id="startBtn">开始游戏</button>
+    </div>
+
+    <div class="game-over-overlay" id="gameOverOverlay">
+        <div class="game-over-content" id="gameOverContent">
+            <h2 id="gameOverTitle">游戏结束</h2>
+            <p id="gameOverMessage">最终得分: 0</p>
+            <button id="restartBtn">重新开始</button>
+        </div>
+    </div>
+
+    <script>
+        // 获取画布和上下文
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 兼容性圆角矩形绘制函数
+        function drawRoundRect(x, y, width, height, radius) {
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.lineTo(x + width - radius, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+            ctx.lineTo(x + width, y + height - radius);
+            ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+            ctx.lineTo(x + radius, y + height);
+            ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+            ctx.lineTo(x, y + radius);
+            ctx.quadraticCurveTo(x, y, x + radius, y);
+            ctx.closePath();
+        }
+
+        // 游戏状态
+        let gameRunning = false;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let ballLaunched = false;
+
+        // 挡板设置
+        const paddle = {
+            width: 80,
+            height: 12,
+            x: 0,
+            y: canvas.height - 30,
+            speed: 8,
+            dx: 0,
+            color: '#00d4ff'
+        };
+        paddle.x = (canvas.width - paddle.width) / 2;
+
+        // 球设置
+        const ball = {
+            radius: 8,
+            x: 0,
+            y: 0,
+            speed: 5,
+            dx: 0,
+            dy: 0,
+            color: '#fff'
+        };
+
+        // 砖块设置
+        const brickConfig = {
+            rowCount: 5,
+            columnCount: 8,
+            width: 50,
+            height: 20,
+            padding: 5,
+            offsetTop: 50,
+            offsetLeft: 35
+        };
+
+        let bricks = [];
+
+        // 砖块颜色
+        const brickColors = [
+            '#ff6b6b',  // 红
+            '#ffa502',  // 橙
+            '#ffdd59',  // 黄
+            '#7bed9f',  // 绿
+            '#70a1ff'   // 蓝
+        ];
+
+        // 初始化砖块
+        function initBricks() {
+            bricks = [];
+            for (let row = 0; row < brickConfig.rowCount; row++) {
+                bricks[row] = [];
+                for (let col = 0; col < brickConfig.columnCount; col++) {
+                    const x = brickConfig.offsetLeft + col * (brickConfig.width + brickConfig.padding);
+                    const y = brickConfig.offsetTop + row * (brickConfig.height + brickConfig.padding);
+                    bricks[row][col] = {
+                        x: x,
+                        y: y,
+                        status: 1,  // 1 = 存在, 0 = 已消除
+                        color: brickColors[row % brickColors.length]
+                    };
+                }
+            }
+        }
+
+        // 重置球位置
+        function resetBall() {
+            ball.x = paddle.x + paddle.width / 2;
+            ball.y = paddle.y - ball.radius - 5;
+            ball.dx = 0;
+            ball.dy = 0;
+            ballLaunched = false;
+        }
+
+        // 发射球
+        function launchBall() {
+            if (!ballLaunched && gameRunning) {
+                ballLaunched = true;
+                const angle = (Math.random() * 60 - 30) * Math.PI / 180;  // -30 到 30 度
+                ball.dx = ball.speed * Math.sin(angle);
+                ball.dy = -ball.speed * Math.cos(angle);
+            }
+        }
+
+        // 绘制挡板
+        function drawPaddle() {
+            drawRoundRect(paddle.x, paddle.y, paddle.width, paddle.height, 6);
+            ctx.fillStyle = paddle.color;
+            ctx.fill();
+
+            // 添加光泽效果
+            drawRoundRect(paddle.x + 5, paddle.y + 2, paddle.width - 10, 4, 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            ctx.fill();
+        }
+
+        // 绘制球
+        function drawBall() {
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = ball.color;
+            ctx.fill();
+            ctx.closePath();
+
+            // 添加光泽
+            ctx.beginPath();
+            ctx.arc(ball.x - 2, ball.y - 2, ball.radius / 3, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.fill();
+            ctx.closePath();
+        }
+
+        // 绘制砖块
+        function drawBricks() {
+            for (let row = 0; row < brickConfig.rowCount; row++) {
+                for (let col = 0; col < brickConfig.columnCount; col++) {
+                    const brick = bricks[row][col];
+                    if (brick.status === 1) {
+                        drawRoundRect(brick.x, brick.y, brickConfig.width, brickConfig.height, 4);
+                        ctx.fillStyle = brick.color;
+                        ctx.fill();
+
+                        // 添加光泽
+                        drawRoundRect(brick.x + 3, brick.y + 2, brickConfig.width - 6, 6, 2);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                        ctx.fill();
+                    }
+                }
+            }
+        }
+
+        // 碰撞检测 - 砖块
+        function brickCollision() {
+            for (let row = 0; row < brickConfig.rowCount; row++) {
+                for (let col = 0; col < brickConfig.columnCount; col++) {
+                    const brick = bricks[row][col];
+                    if (brick.status === 1) {
+                        if (ball.x + ball.radius > brick.x &&
+                            ball.x - ball.radius < brick.x + brickConfig.width &&
+                            ball.y + ball.radius > brick.y &&
+                            ball.y - ball.radius < brick.y + brickConfig.height) {
+                            
+                            ball.dy = -ball.dy;
+                            brick.status = 0;
+                            score += 10;
+                            document.getElementById('score').textContent = score;
+
+                            // 检查是否过关
+                            checkLevelComplete();
+                        }
+                    }
+                }
+            }
+        }
+
+        // 检查是否通关
+        function checkLevelComplete() {
+            let allCleared = true;
+            for (let row = 0; row < brickConfig.rowCount; row++) {
+                for (let col = 0; col < brickConfig.columnCount; col++) {
+                    if (bricks[row][col].status === 1) {
+                        allCleared = false;
+                        break;
+                    }
+                }
+                if (!allCleared) break;
+            }
+
+            if (allCleared) {
+                level++;
+                document.getElementById('level').textContent = level;
+                ball.speed += 0.5;  // 提高难度
+                initBricks();
+                resetBall();
+            }
+        }
+
+        // 移动挡板
+        function movePaddle() {
+            paddle.x += paddle.dx;
+
+            // 边界检测
+            if (paddle.x < 0) {
+                paddle.x = 0;
+            }
+            if (paddle.x + paddle.width > canvas.width) {
+                paddle.x = canvas.width - paddle.width;
+            }
+
+            // 如果球还没发射，跟随挡板移动
+            if (!ballLaunched) {
+                ball.x = paddle.x + paddle.width / 2;
+            }
+        }
+
+        // 移动球
+        function moveBall() {
+            if (!ballLaunched) return;
+
+            ball.x += ball.dx;
+            ball.y += ball.dy;
+
+            // 左右墙壁碰撞
+            if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+                ball.dx = -ball.dx;
+            }
+
+            // 顶部墙壁碰撞
+            if (ball.y - ball.radius < 0) {
+                ball.dy = -ball.dy;
+            }
+
+            // 挡板碰撞
+            if (ball.y + ball.radius > paddle.y &&
+                ball.y - ball.radius < paddle.y + paddle.height &&
+                ball.x > paddle.x &&
+                ball.x < paddle.x + paddle.width) {
+                
+                // 根据击中挡板的位置改变角度
+                const hitPos = (ball.x - paddle.x) / paddle.width;
+                const angle = (hitPos - 0.5) * Math.PI / 3;  // -60 到 60 度
+                const speed = Math.sqrt(ball.dx * ball.dx + ball.dy * ball.dy);
+                
+                ball.dx = speed * Math.sin(angle);
+                ball.dy = -Math.abs(speed * Math.cos(angle));
+            }
+
+            // 底部 - 失去生命
+            if (ball.y + ball.radius > canvas.height) {
+                lives--;
+                document.getElementById('lives').textContent = lives;
+
+                if (lives <= 0) {
+                    gameOver(false);
+                } else {
+                    resetBall();
+                }
+            }
+        }
+
+        // 游戏结束
+        function gameOver(isWin) {
+            gameRunning = false;
+            const overlay = document.getElementById('gameOverOverlay');
+            const content = document.getElementById('gameOverContent');
+            const title = document.getElementById('gameOverTitle');
+            const message = document.getElementById('gameOverMessage');
+
+            if (isWin) {
+                title.textContent = '恭喜通关！🎉';
+                content.classList.add('win');
+            } else {
+                title.textContent = '游戏结束 💀';
+                content.classList.remove('win');
+            }
+
+            message.textContent = `最终得分: ${score}`;
+            overlay.style.display = 'flex';
+        }
+
+        // 绘制所有元素
+        function draw() {
+            // 清除画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawBricks();
+            drawPaddle();
+            drawBall();
+        }
+
+        // 更新游戏状态
+        function update() {
+            movePaddle();
+            moveBall();
+            brickCollision();
+        }
+
+        // 游戏主循环
+        function gameLoop() {
+            if (gameRunning) {
+                update();
+                draw();
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // 开始游戏
+        function startGame() {
+            score = 0;
+            lives = 3;
+            level = 1;
+            ball.speed = 5;
+            
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = lives;
+            document.getElementById('level').textContent = level;
+            document.getElementById('gameOverOverlay').style.display = 'none';
+
+            paddle.x = (canvas.width - paddle.width) / 2;
+            initBricks();
+            resetBall();
+            
+            gameRunning = true;
+            draw();
+        }
+
+        // 键盘事件
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                paddle.dx = -paddle.speed;
+            }
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                paddle.dx = paddle.speed;
+            }
+            if (e.key === ' ') {
+                e.preventDefault();
+                if (!gameRunning) {
+                    startGame();
+                    gameLoop();
+                }
+                launchBall();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                if (paddle.dx < 0) paddle.dx = 0;
+            }
+            if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                if (paddle.dx > 0) paddle.dx = 0;
+            }
+        });
+
+        // 鼠标控制
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            paddle.x = mouseX - paddle.width / 2;
+            
+            // 边界检测
+            if (paddle.x < 0) paddle.x = 0;
+            if (paddle.x + paddle.width > canvas.width) {
+                paddle.x = canvas.width - paddle.width;
+            }
+
+            // 如果球还没发射，跟随挡板移动
+            if (!ballLaunched) {
+                ball.x = paddle.x + paddle.width / 2;
+            }
+        });
+
+        canvas.addEventListener('click', () => {
+            if (!gameRunning) {
+                startGame();
+                gameLoop();
+            }
+            launchBall();
+        });
+
+        // 按钮事件
+        document.getElementById('startBtn').addEventListener('click', () => {
+            startGame();
+            gameLoop();
+        });
+
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            startGame();
+            gameLoop();
+        });
+
+        // 初始化显示
+        initBricks();
+        resetBall();
+        draw();
+    </script>
+</body>
+</html>
